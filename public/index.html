@@ -1,0 +1,1137 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Second Brain" />
+    <meta name="theme-color" content="#ffffff" />
+    <title>Second Brain</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.44.0/tabler-icons.min.css" />
+    <link rel="icon" type="image/svg+xml" href="/sb-mark-square.svg" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="stylesheet" href="css/main.css" />
+    <link rel="stylesheet" href="css/graph.css" />
+    <link rel="stylesheet" href="css/history.css" />
+    <link rel="stylesheet" href="css/board.css" />
+    <link rel="stylesheet" href="css/projects.css" />
+    <link rel="stylesheet" href="css/trash.css" />
+    <link rel="stylesheet" href="css/ai-changes.css" />
+    <link rel="stylesheet" href="css/kanban.css" />
+  </head>
+
+  <body>
+    <div id="auth-overlay">
+      <div class="auth-card">
+        <img class="auth-lockup" src="/brand-lockup.png" alt="" width="174" height="25" />
+        <h1 data-i18n="auth.brand">Second Brain</h1>
+        <p data-i18n="auth.subtitle">Enter your Bearer token to connect to your personal memory layer. This is the password you chose when you set up Second Brain.</p>
+        <form
+          class="field-group"
+          onsubmit="
+            connect()
+            return false
+          "
+        >
+          <input type="text" name="username" value="user" autocomplete="username" style="display: none" />
+          <input type="url" id="auth-url" autocomplete="off" autocapitalize="none" />
+          <input type="password" id="auth-token" placeholder="Bearer token (your setup password)" data-i18n="auth.tokenPlaceholder" data-i18n-attr="placeholder" autocomplete="current-password" />
+          <button id="auth-connect" type="submit" data-i18n="auth.connect">Connect</button>
+        </form>
+        <div id="auth-error"></div>
+        <button type="button" class="auth-link" id="auth-invite-toggle" aria-expanded="false" aria-controls="auth-invite-help" onclick="toggleInviteHelp()" data-i18n="auth.haveInvite">I received a team invite</button>
+        <div class="auth-invite-help" id="auth-invite-help" style="display: none">
+          <ol>
+            <li data-i18n="auth.inviteStep1">Leave the address above as it is — it is already this team's Second Brain.</li>
+            <li data-i18n="auth.inviteStep2">Paste the one-time token your admin sent you into the field above.</li>
+            <li data-i18n="auth.inviteStep3">Press Connect. Everything you capture stays personal until you share it with the team.</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+
+    <div id="app" style="display: none">
+      <div id="sidebar">
+        <div class="brand">
+          <img src="/brand-lockup.png" alt="Second Brain" width="567" height="80" />
+        </div>
+        <div class="rail-status">
+          <!-- Which company's shared layer this member writes into. Hidden on a
+               solo brain, where there is no other layer to distinguish. -->
+          <div class="sb-brand-team" id="sb-team-name" style="display: none"></div>
+          <div class="sb-brand-status num" id="sb-status" data-i18n="nav.statusEmpty">always remembers</div>
+        </div>
+        <!-- Two destinations, not four. Recall and Remember were verbs and the
+             home input does both; Recent and Graph were two projections of one
+             corpus, so they are one place with a view toggle. -->
+        <nav class="sb-nav" aria-label="Screens">
+          <button class="sb-tab active" id="sb-tab-home" onclick="switchTab('home')"><i class="ti ti-home"></i><span data-i18n="nav.home">Home</span></button>
+          <button class="sb-tab" id="sb-tab-memories" onclick="switchTab('memories')"><i class="ti ti-stack-2"></i><span data-i18n="nav.memories">Memories</span></button>
+          <button class="sb-tab" id="sb-tab-kanban" onclick="switchTab('kanban')"><i class="ti ti-layout-kanban"></i><span data-i18n="nav.kanban">Kanban</span></button>
+          <button class="sb-tab" id="sb-tab-projects" onclick="switchTab('projects')"><i class="ti ti-folders"></i><span data-i18n="nav.projects">Projects</span></button>
+          <!-- Hidden until GET /team/members answers 200 — see js/team.js. -->
+          <button class="sb-tab" id="sb-tab-team" onclick="switchTab('team')" style="display: none"><i class="ti ti-users-group"></i><span data-i18n="nav.team">Team</span></button>
+        </nav>
+        <div class="sb-footer">
+          <!-- In the desktop app there is no address bar and no reload, so this
+               is the only way to get fresh data without quitting. -->
+          <button class="sb-footer-btn refresh-now" onclick="refreshAll()" title="Refresh" data-i18n="nav.refresh" data-i18n-attr="title"><i class="ti ti-refresh"></i><span data-i18n="nav.refresh">Refresh</span></button>
+          <button class="sb-footer-btn" onclick="openMenu()"><i class="ti ti-settings"></i><span data-i18n="nav.settings">Settings</span></button>
+          <a class="sb-footer-btn" href="https://github.com/rahilp/second-brain-cloudflare" target="_blank" rel="noopener noreferrer"><i class="ti ti-star"></i><span>Star on GitHub</span></a>
+          <!-- Filled by renderRailNote() in js/board.js (Task 1.7); empty until then. -->
+          <p class="rail-note" id="sb-version-note"></p>
+        </div>
+      </div>
+
+      <div id="main-panel">
+        <div id="topbar">
+          <img src="/brand-mark.png" alt="" width="32" height="19" />
+          <div class="topbar-info">
+            <div class="topbar-name">Second Brain</div>
+            <!-- Same line the sidebar carries. The sidebar is hidden on phone
+                 widths, so without this a member on their phone never learns
+                 which team they are sharing into. -->
+            <div class="topbar-team" id="topbar-team-name" style="display: none"></div>
+            <div class="topbar-status" id="topbar-status" data-i18n="nav.statusEmpty">always remembers</div>
+          </div>
+          <button class="topbar-menu refresh-now" onclick="refreshAll()" aria-label="Refresh" data-i18n="nav.refresh" data-i18n-attr="aria-label"><i class="ti ti-refresh"></i></button>
+          <button class="topbar-menu" onclick="openMenu()"><i class="ti ti-dots"></i></button>
+        </div>
+
+        <div id="screens">
+          <div class="screen active" id="screen-home">
+            <div id="recall-messages">
+              <!-- The home composition: greeting + command bar, top-anchored as a
+                   dashboard header. Hidden the moment a conversation starts. -->
+              <div class="home" id="home">
+                <div class="home-head">
+                  <h1 class="home-greet">
+                    <span class="home-mark"><i class="ti ti-sparkles"></i></span>
+                    <span id="home-greeting" data-i18n="home.greetingDefault">Hello</span>
+                  </h1>
+                  <p class="home-sub num" id="home-sub"></p>
+                </div>
+                <section class="composer" aria-label="Ask, or tell me something to remember">
+                  <textarea
+                    class="home-field"
+                    id="home-field"
+                    placeholder="Ask, or tell me something to remember" data-i18n="home.placeholder" data-i18n-attr="placeholder"
+                    rows="1"
+                    onkeydown="handleHomeKey(event)"
+                    oninput="onHomeInput(this)"
+                  ></textarea>
+                  <button class="home-mode" id="home-mode" onclick="toggleHomeMode()" title="Switch between asking and remembering" data-i18n="home.modeTitle" data-i18n-attr="title">
+                    <span class="home-mode-dot"></span><span id="home-mode-label" data-i18n="home.willSearch">will search</span>
+                  </button>
+                  <!-- Team-layer target for captures. Hidden on solo brains;
+                       Auto defers to the member's configured default. -->
+                  <span id="home-layer-wrap" style="display: none">
+                    <span class="team-select-wrap">
+                      <select class="team-select" id="home-layer" onchange="onHomeLayerChange(this.value)" title="Default uses your team's configured policy; Personal and Shared pin it for this memory">
+                        <option value="" data-i18n="home.layerAuto">Default</option>
+                        <option value="personal" data-i18n="home.layerPersonal">Personal</option>
+                        <option value="company" data-i18n="home.layerShared">Shared</option>
+                      </select><i class="ti ti-chevron-down"></i>
+                    </span>
+                  </span>
+                  <!-- Which project a memory is filed under. Hidden until the
+                       brain has one; remembers the last choice (sb-project-last).
+                       Filled by renderProjectPickers() in js/projects.js. -->
+                  <span id="home-project-wrap" style="display: none">
+                    <span class="team-select-wrap">
+                      <select class="team-select" id="home-project" onchange="onHomeProjectChange(this.value)" aria-label="File under a project" data-i18n="projects.pickerLabel" data-i18n-attr="aria-label"></select><i class="ti ti-chevron-down"></i>
+                    </span>
+                  </span>
+                  <span class="hint" data-i18n="home.hintHtml" data-i18n-html>Add <span class="hashtag">#tags</span> anywhere to file it</span>
+                  <button class="send-btn" onclick="submitHome()" aria-label="Send" data-i18n="home.sendLabel" data-i18n-attr="aria-label"><i class="ti ti-arrow-up"></i></button>
+                </section>
+                <!-- What Auto resolves to, or which layer is pinned for this capture.
+                     Hidden on solo brains and until /team/me answers. -->
+                <div class="home-layer-hint" id="home-layer-hint" style="display: none"></div>
+                <!-- First-run coach marks for the composer, written by
+                     renderComposerCoach() in js/home.js. Empty and hidden on a
+                     solo brain, and once both marks have been dismissed. -->
+                <div class="coach-mark" id="coach-home" hidden></div>
+                <!-- The receipt from the last capture. -->
+                <div class="home-more" id="home-more"></div>
+                <!-- The hashtag lesson, inherited from the deleted Remember tab.
+                     Repeated below the bar for widths where the inline hint
+                     above hides. -->
+                <p class="home-hint-mobile" data-i18n="home.hintHtml" data-i18n-html>Add <span class="hashtag">#tags</span> anywhere to file it</p>
+                <div class="quick" role="group" aria-label="Quick questions">
+                  <span class="quick-label" data-i18n="home.topicsLabel">Ask about</span>
+                  <div class="home-topics" id="home-topics"></div>
+                  <span class="quick-sep" aria-hidden="true"></span>
+                  <div class="suggestions-row">
+                    <button class="suggestion-pill" onclick="sendSuggestion(t('recall.sugWorkingOn'))" data-i18n="recall.sugWorkingOn">What am I working on?</button>
+                    <button class="suggestion-pill" onclick="sendSuggestion(t('recall.sugDecidedRecently'))" data-i18n="recall.sugDecidedRecently">What did I decide recently?</button>
+                    <button class="suggestion-pill" onclick="sendSuggestion(t('recall.sugTasks'))" data-i18n="recall.sugTasks">Show my tasks</button>
+                    <button class="suggestion-pill" onclick="sendSuggestion(t('recall.sugGoals'))" data-i18n="recall.sugGoals">What are my goals?</button>
+                    <button class="suggestion-pill" onclick="sendSuggestion(t('recall.sugIdeas'))" data-i18n="recall.sugIdeas">What ideas do I have?</button>
+                    <button class="suggestion-pill" onclick="sendSuggestion(t('recall.sugLastWeekQuery'))" data-i18n="recall.sugLastWeek">Last week</button>
+                    <button class="suggestion-pill" onclick="sendSuggestion(t('recall.sugThisMonthQuery'))" data-i18n="recall.sugThisMonth">This month</button>
+                  </div>
+                </div>
+              </div>
+              <!-- Stat tiles and the board panels, both rendered by board.js
+                   from data the brief and small rollup endpoints return. -->
+              <section class="tiles" id="board-tiles" hidden aria-label="Brain at a glance"></section>
+              <div class="board" id="board"></div>
+              <div class="brief" id="brief" style="display: none"></div>
+              <!-- Answers append after this point. Home and the brief above
+                   are siblings of the conversation, not part of it — see
+                   clearRecall(), which used to wipe the lot. -->
+            </div>
+            <div class="filter-bar" style="padding-bottom: 0">
+              <div class="filter-inner">
+                <i class="ti ti-tag" style="color: var(--text-tertiary); font-size: 13px; flex-shrink: 0"></i>
+                <select class="filter-field" id="tag-filter-recall" onchange="onTagChange(this.value)">
+                  <option value="" data-i18n="recall.allTags">All tags</option>
+                </select>
+                <span class="project-filter" id="project-filter-wrap-recall" style="display: none">
+                  <i class="ti ti-folder" style="color: var(--text-secondary); font-size: 13px; flex-shrink: 0"></i>
+                  <select class="filter-field" id="project-filter-recall" onchange="onProjectFilterChange(this.value)" aria-label="Filter by project" data-i18n="projects.filterLabel" data-i18n-attr="aria-label"></select>
+                </span>
+              </div>
+            </div>
+            <div class="input-bar">
+              <div class="input-inner">
+                <!-- The way out of a conversation. Without it the only route
+                     back to home was pressing the tab you were already on. -->
+                <button id="recall-clear-btn" class="refresh-btn" onclick="clearRecall()" style="display: none" title="Back to home" data-i18n="recall.backHome" data-i18n-attr="title">
+                  <i class="ti ti-home"></i>
+                </button>
+                <textarea
+                  class="input-field"
+                  id="recall-input"
+                  placeholder="Ask your brain..." data-i18n="recall.placeholder" data-i18n-attr="placeholder"
+                  rows="1"
+                  onkeydown="handleRecallKey(event)"
+                  oninput="autoResize(this)"
+                ></textarea>
+                <span id="recall-layer-wrap" style="display: none">
+                  <span class="team-select-wrap"><select class="team-select" id="recall-layer" onchange="onRecallLayerChange(this.value)" title="Search everywhere, or just one layer">
+                    <option value="" data-i18n="memories.allLayers">All layers</option>
+                    <option value="personal" data-i18n="memories.personalLayer">Personal</option>
+                    <option value="company" data-i18n="memories.sharedLayer">Shared</option>
+                  </select><i class="ti ti-chevron-down"></i></span>
+                </span>
+                <button class="send-btn" onclick="sendRecall()" aria-label="Send" data-i18n="home.sendLabel" data-i18n-attr="aria-label"><i class="ti ti-arrow-up"></i></button>
+              </div>
+            </div>
+          </div>
+
+          <!-- One corpus, two projections. Recent and Graph were separate tabs,
+               which asked the user to pick a place when they were really picking
+               a way of looking: by time, or by structure. Filters sit above the
+               thing they filter now, rather than in a footer you had to travel
+               back down to. -->
+          <div class="screen" id="screen-memories">
+            <div class="mem-bar">
+              <div class="filter-inner mem-filters" id="mem-filters">
+                <i class="ti ti-tag" style="color: var(--text-tertiary); font-size: 13px; flex-shrink: 0"></i>
+                <select class="filter-field" id="tag-filter-recent" onchange="onTagChange(this.value)">
+                  <option value="" data-i18n="recall.allTags">All tags</option>
+                </select>
+                <span class="project-filter" id="project-filter-wrap-recent" style="display: none">
+                  <i class="ti ti-folder" style="color: var(--text-secondary); font-size: 13px; flex-shrink: 0"></i>
+                  <select class="filter-field" id="project-filter-recent" onchange="onProjectFilterChange(this.value)" aria-label="Filter by project" data-i18n="projects.filterLabel" data-i18n-attr="aria-label"></select>
+                </span>
+                <select class="filter-field" id="time-filter-recent" onchange="onTimeRangeChange(this.value)" style="min-width: 0">
+                  <option value="" data-i18n="memories.allTime">All time</option>
+                  <option value="today" data-i18n="memories.today">Today</option>
+                  <option value="7" data-i18n="memories.last7">Last 7 days</option>
+                  <option value="30" data-i18n="memories.last30">Last 30 days</option>
+                  <option value="month" data-i18n="memories.thisMonth">This month</option>
+                </select>
+                <span id="layer-filter-wrap" style="display: none">
+                  <span class="team-select-wrap"><select class="team-select" id="layer-filter-recent" onchange="onLayerFilterChange(this.value)">
+                    <option value="" data-i18n="memories.allLayers">All layers</option>
+                    <option value="personal" data-i18n="memories.personalLayer">Personal</option>
+                    <option value="company" data-i18n="memories.sharedLayer">Shared</option>
+                  </select><i class="ti ti-chevron-down"></i></span>
+                </span>
+                <!-- Only on the shared layer: on the personal layer every row is
+                     yours, so "who shared this" would be a list of one. -->
+                <span id="actor-filter-wrap" style="display: none">
+                  <span class="team-select-wrap"><select class="team-select" id="actor-filter-recent" onchange="onActorFilterChange(this.value)" title="Show only what one person shared" data-i18n="memories.authorFilterTitle" data-i18n-attr="title">
+                    <option value="" data-i18n="memories.allAuthors">All authors</option>
+                  </select><i class="ti ti-chevron-down"></i></span>
+                </span>
+              </div>
+              <select class="filter-field" id="task-visibility-recent" onchange="onTaskVisibilityChange(this.value)" aria-label="Task visibility" data-i18n="memories.taskVisibility" data-i18n-attr="aria-label">
+                <option value="all" data-i18n="memories.includeAllTasks" selected>Include all tasks</option>
+                <option value="exclude-done" data-i18n="memories.excludeDoneTasks">Exclude done tasks</option>
+                <option value="exclude-tasks" data-i18n="memories.excludeTasks">Exclude tasks</option>
+              </select>
+              <!-- Selection is a mode, entered deliberately: a checkbox on every
+                   card would permanently reframe the screen people READ as an
+                   editing surface. Team brains only — renderBulkBar() in
+                   js/recent.js sets this display in both branches. -->
+              <button class="digest-btn" id="mem-select-btn" type="button" style="display: none" onclick="toggleSelectMode()" data-i18n="bulk.select">Select</button>
+              <!-- This used to read "Knowledge / Events / Unsorted", which stopped
+                   being true when the canvas moved to per-cluster colours from a
+                   palette (graph-canvas.js). The canvas draws its own legend with
+                   the real colours and counts, so this says what the picture is
+                   instead of mislabelling it. -->
+              <div class="mem-caption" id="mem-legend" hidden data-i18n="memories.legend">Grouped by project and tag · tap a memory to open it</div>
+              <div class="view-toggle" role="tablist" aria-label="How to view your memories" data-i18n="memories.viewAria" data-i18n-attr="aria-label">
+                <button class="view-toggle-btn active" id="mem-view-list" role="tab" aria-selected="true" onclick="setMemoryView('list')" title="By time" data-i18n="memories.viewListTitle" data-i18n-attr="title">
+                  <i class="ti ti-list"></i><span data-i18n="memories.viewList">List</span>
+                </button>
+                <button class="view-toggle-btn" id="mem-view-graph" role="tab" aria-selected="false" onclick="setMemoryView('graph')" title="By connection" data-i18n="memories.viewGraphTitle" data-i18n-attr="title">
+                  <i class="ti ti-affiliate"></i><span data-i18n="memories.viewGraph">Graph</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Only in selection mode, and only in team mode. Both branches are set on
+                 every render by renderBulkBar() in js/recent.js. -->
+            <div class="mem-bulk-bar" id="mem-bulk-bar" style="display: none">
+              <span class="mem-bulk-count" id="mem-bulk-count"></span>
+              <button class="digest-btn digest-btn--quiet" type="button" onclick="selectAllVisible()" data-i18n="bulk.selectAll">Select all</button>
+              <button class="digest-btn digest-btn--quiet" type="button" onclick="clearSelection()" data-i18n="bulk.clear">Clear</button>
+              <button class="digest-btn" id="mem-bulk-share" type="button" onclick="confirmBulkLayerMove('company')" data-i18n="bulk.shareAction">Share with team</button>
+              <button class="digest-btn" id="mem-bulk-private" type="button" onclick="confirmBulkLayerMove('personal')" data-i18n="bulk.privateAction">Make private</button>
+            </div>
+
+            <!-- The author lock, written by renderMemoriesCoach() in
+                 js/recent.js once a shared memory is in the loaded list.
+                 Empty and hidden otherwise, and on a solo brain. -->
+            <div class="coach-mark" id="coach-memories" hidden></div>
+
+            <div id="recent-list">
+              <div class="empty-state"><i class="ti ti-clock"></i><span data-i18n="memories.loading">Loading memories...</span></div>
+            </div>
+
+            <div class="mem-graph" id="mem-graph" hidden>
+              <span id="graph-layer-wrap" class="graph-layer" style="display: none">
+                <span class="team-select-wrap"><select class="team-select" id="graph-layer" onchange="onGraphLayerChange(this.value)" title="Show one layer, or both" data-i18n="graph.layerTitle" data-i18n-attr="title">
+                  <option value="" data-i18n="graph.layerAll">All layers</option>
+                  <option value="personal" data-i18n="graph.layerPersonal">Personal</option>
+                  <option value="company" data-i18n="graph.layerShared">Shared</option>
+                </select><i class="ti ti-chevron-down"></i></span>
+              </span>
+              <canvas id="graph-canvas"></canvas>
+              <div class="graph-empty" id="graph-empty" style="display: none" data-i18n="graph.empty">No connections yet — link memories, or let them auto-connect as you add more.</div>
+              <!-- Floating over the canvas rather than in the bar: the bar is
+                   already carrying the legend and the view toggle on a phone. -->
+              <div class="graph-controls">
+                <button class="graph-btn" onclick="graphZoom(0.8)" title="Zoom out" data-i18n="graph.zoomOut" data-i18n-attr="title"><i class="ti ti-minus"></i></button>
+                <button class="graph-btn" onclick="graphZoom(1.25)" title="Zoom in" data-i18n="graph.zoomIn" data-i18n-attr="title"><i class="ti ti-plus"></i></button>
+                <button class="graph-btn" onclick="graphFit()" title="Fit to view" data-i18n="graph.fit" data-i18n-attr="title"><i class="ti ti-maximize"></i></button>
+                <button class="graph-btn" onclick="loadGraph()" title="Re-lay out" data-i18n="graph.relayout" data-i18n-attr="title"><i class="ti ti-refresh"></i></button>
+              </div>
+            </div>
+            <!-- Trash at the Memories foot (Q1: not a tab). The menu's Data
+                 group carries the other entry point; both call openTrashSheet(). -->
+            <button type="button" class="mem-trash-link" id="mem-trash-link" onclick="openTrashSheet()"><i class="ti ti-trash"></i> <span data-i18n="trash.link">Trash</span></button>
+          </div>
+
+          <!-- #task memories as a Kanban board. Loaded only when this tab is
+               opened, by paging GET /list?tag=task. Moves rewrite workflow tags
+               through POST /update. -->
+          <div class="screen" id="screen-kanban">
+            <div class="kanban-bar">
+              <h2 data-i18n="kanban.title">Kanban</h2>
+              <div class="kanban-filters">
+                <input class="kanban-search" id="kanban-search" type="search" placeholder="Search tasks" data-i18n="kanban.search" data-i18n-attr="placeholder" oninput="onKanbanSearch(this.value)" />
+                <select class="filter-field" id="kanban-project-filter" onchange="onKanbanProjectFilter(this.value)" aria-label="Filter by project" data-i18n="kanban.projectFilter" data-i18n-attr="aria-label">
+                  <option value="" data-i18n="kanban.allProjects">All projects</option>
+                </select>
+                <select class="filter-field" id="kanban-tag-filter" onchange="onKanbanTagFilter(this.value)" aria-label="Filter by tag" data-i18n="kanban.tagFilter" data-i18n-attr="aria-label">
+                  <option value="" data-i18n="kanban.allTags">All tags</option>
+                </select>
+              </div>
+              <form class="kanban-add" onsubmit="submitKanbanAdd(event); return false">
+                <input id="kanban-add-input" type="text" maxlength="2000" placeholder="Add a task" data-i18n="kanban.addPlaceholder" data-i18n-attr="placeholder" />
+                <button class="btn btn-primary btn-sm" id="kanban-add-submit" type="submit" data-i18n="kanban.add">Add</button>
+              </form>
+              <p class="kanban-add-hint" id="kanban-add-hint" data-i18n="kanban.addHintTodo">New tasks go to To Do.</p>
+              <p class="kanban-truncated" id="kanban-truncated" hidden data-i18n="kanban.truncated">Showing the most recent tasks. Older ones stay in Memories.</p>
+            </div>
+            <div class="kanban-board" id="kanban-board" aria-live="polite"></div>
+          </div>
+
+          <!-- Projects: a named home for related memories. Membership is a
+               project:<slug> tag on ordinary entries, so this screen manages the
+               registry only. Rendered by js/projects.js from GET /projects. -->
+          <div class="screen" id="screen-projects">
+            <div class="mem-bar team-page-bar">
+              <h2 data-i18n="projects.title">Projects</h2>
+              <button class="btn btn-primary btn-sm projects-new-btn" id="project-new-btn" type="button" hidden aria-expanded="false" aria-controls="project-create" onclick="toggleProjectCreate()"><i class="ti ti-plus"></i><span data-i18n="projects.newProject">New project</span></button>
+            </div>
+
+            <div class="projects-content" id="projects-body">
+              <div id="projects-list-view">
+                <!-- No active projects yet. Shown with the create form open and
+                     focused, so the first thing to do is also the obvious one. -->
+                <div class="projects-empty" id="projects-empty" hidden>
+                  <i class="ti ti-folders"></i>
+                  <h3 data-i18n="projects.emptyTitle">Give your memories a home</h3>
+                  <p data-i18n="projects.emptyBody">A project is a named home for memories about one thing: a website, a trip, a client. Memories filed under a project stay together in search and on the graph, and your AI tools can file into one for you.</p>
+                  <p class="projects-empty-start" data-i18n="projects.emptyStart">Name your first project below.</p>
+                </div>
+
+                <section class="panel project-create" id="project-create" hidden aria-labelledby="project-create-title">
+                  <h2 id="project-create-title" data-i18n="projects.createTitle">New project</h2>
+                  <form id="project-create-form" onsubmit="submitProject(); return false" novalidate>
+                    <div class="project-field">
+                      <label for="project-name" data-i18n="projects.nameLabel">Project name</label>
+                      <input class="project-input" id="project-name" type="text" maxlength="120" autocomplete="off" placeholder="e.g. Website relaunch" data-i18n="projects.namePlaceholder" data-i18n-attr="placeholder" oninput="onProjectNameInput()" />
+                      <!-- Filled by onProjectNameInput() on every keystroke, never
+                           by data-i18n: its copy depends on what has been typed. -->
+                      <p class="project-slug" id="project-slug-preview" aria-live="polite"></p>
+                    </div>
+                    <div class="project-field">
+                      <label for="project-desc" data-i18n="projects.descLabel">Description</label>
+                      <textarea class="project-input" id="project-desc" rows="2" maxlength="1000" placeholder="What is this project about? (optional)" data-i18n="projects.descPlaceholder" data-i18n-attr="placeholder"></textarea>
+                    </div>
+                    <div class="project-create-actions">
+                      <!-- Team brains only: a project is bound to one workspace.
+                           renderProjectsList() sets this display in both branches. -->
+                      <span id="project-layer-wrap" style="display: none">
+                        <span class="team-select-wrap">
+                          <select class="team-select" id="project-layer" onchange="onProjectNameInput()" aria-label="Where this project lives" data-i18n="projects.layerLabel" data-i18n-attr="aria-label">
+                            <option value="" data-i18n="home.layerAuto">Default</option>
+                            <option value="personal" data-i18n="home.layerPersonal">Personal</option>
+                            <option value="company" data-i18n="home.layerShared">Shared</option>
+                          </select><i class="ti ti-chevron-down"></i>
+                        </span>
+                      </span>
+                      <button class="btn btn-primary" id="project-create-btn" type="submit" disabled data-i18n="projects.create">Create project</button>
+                    </div>
+                    <p class="integration-error" id="project-create-error" role="alert" hidden></p>
+                  </form>
+                </section>
+
+                <div class="project-rows" id="projects-list"></div>
+
+                <!-- Archived projects stay out of the way: collapsed, quieter. -->
+                <div class="projects-archived" id="projects-archived" hidden>
+                  <button class="projects-archived-toggle" id="projects-archived-toggle" type="button" aria-expanded="false" aria-controls="projects-archived-list" onclick="toggleProjectsArchived()"></button>
+                  <div class="project-rows" id="projects-archived-list" hidden></div>
+                </div>
+              </div>
+
+              <!-- One project, opened from a row. Sections are filled by
+                   js/projects.js; the memories reuse the Memories screen's card. -->
+              <div id="projects-detail-view" hidden>
+                <button class="project-back" id="project-back-btn" type="button" onclick="backToProjects()"><i class="ti ti-arrow-left"></i><span data-i18n="projects.back">All projects</span></button>
+                <header class="project-head" id="project-head"></header>
+
+                <div class="project-sections">
+                  <section class="panel project-section" aria-labelledby="project-memories-title">
+                    <h2 id="project-memories-title" data-i18n="projects.memoriesTitle">Memories</h2>
+                    <div class="recent-cards" id="project-memories"></div>
+                    <p class="digest-note project-memories-note" id="project-memories-note" hidden></p>
+                  </section>
+
+                  <section class="panel project-section" aria-labelledby="project-aliases-title">
+                    <h2 id="project-aliases-title" data-i18n="projects.aliasesTitle">Aliases</h2>
+                    <p class="panel-sub" data-i18n="projects.aliasesHelp">An alias pulls a tag you already use into this project. Memories with that tag show up here, and nothing is rewritten.</p>
+                    <div class="project-alias-chips" id="project-aliases"></div>
+                    <form class="project-alias-add" onsubmit="addProjectAlias(); return false" novalidate>
+                      <input class="project-input" id="project-alias-input" type="text" maxlength="128" autocomplete="off" autocapitalize="none" placeholder="Add an existing tag" aria-label="Add an existing tag" data-i18n="projects.aliasPlaceholder" data-i18n-attr="placeholder|aria-label" oninput="onProjectAliasInput()" />
+                      <button class="btn btn-secondary" type="submit" data-i18n="projects.aliasAdd">Add</button>
+                    </form>
+                    <p class="integration-error" id="project-alias-error" role="alert" hidden></p>
+                    <div class="project-alias-suggest" id="project-alias-suggest"></div>
+                  </section>
+
+                  <div class="project-pair">
+                    <section class="panel project-section" aria-labelledby="project-digest-title">
+                      <h2 id="project-digest-title" data-i18n="projects.digestTitle">Digest</h2>
+                      <p class="panel-sub" data-i18n="projects.digestHelp">Condense this project's memories into one summary memory. The originals are kept.</p>
+                      <div class="project-section-actions">
+                        <button class="btn btn-secondary" id="project-digest-btn" type="button" onclick="runProjectDigest()" data-i18n="projects.digestAction">Create digest</button>
+                      </div>
+                      <div class="project-digest-result" id="project-digest-result" aria-live="polite"></div>
+                    </section>
+
+                    <section class="panel project-section" aria-labelledby="project-capsule-title">
+                      <h2 id="project-capsule-title" data-i18n="board.capsuleTitle">Prompt capsule</h2>
+                      <p class="panel-sub" data-i18n="projects.capsuleSub">What connected AI tools load before they work on this project.</p>
+                      <div id="project-capsule"></div>
+                    </section>
+                  </div>
+
+                  <section class="panel project-section" aria-labelledby="project-details-title">
+                    <h2 id="project-details-title" data-i18n="projects.detailsTitle">Details</h2>
+                    <form onsubmit="saveProjectDetails(); return false" novalidate>
+                      <div class="project-field">
+                        <label for="project-edit-name" data-i18n="projects.nameLabel">Project name</label>
+                        <input class="project-input" id="project-edit-name" type="text" maxlength="120" autocomplete="off" oninput="onProjectEditInput()" />
+                      </div>
+                      <div class="project-field">
+                        <label for="project-edit-desc" data-i18n="projects.descLabel">Description</label>
+                        <textarea class="project-input" id="project-edit-desc" rows="3" maxlength="1000" placeholder="What is this project about? (optional)" data-i18n="projects.descPlaceholder" data-i18n-attr="placeholder" oninput="onProjectEditInput()"></textarea>
+                      </div>
+                      <div class="project-section-actions">
+                        <button class="btn btn-primary" id="project-save-btn" type="submit" disabled data-i18n="projects.save">Save changes</button>
+                      </div>
+                      <p class="integration-error" id="project-edit-error" role="alert" hidden></p>
+                    </form>
+                  </section>
+
+                  <section class="panel project-section" aria-labelledby="project-manage-title">
+                    <h2 id="project-manage-title" data-i18n="projects.manageTitle">Archive or delete</h2>
+                    <p class="panel-sub" data-i18n="projects.archiveHelp">An archived project leaves the pickers and the nightly digest. Nothing is deleted, and you can restore it any time.</p>
+                    <div class="project-section-actions">
+                      <button class="btn btn-secondary" id="project-archive-btn" type="button" onclick="toggleProjectArchived()" data-i18n="projects.archive">Archive project</button>
+                      <button class="btn btn-secondary project-delete-btn" id="project-delete-btn" type="button" onclick="confirmDeleteProject()" data-i18n="projects.delete">Delete project</button>
+                    </div>
+                  </section>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Team administration. Both nav entries above ship hidden; they
+               appear only once GET /team/members has answered 200, which is
+               both the admin check and the roster. A personal install never
+               sees this screen exist. -->
+          <div class="screen" id="screen-team">
+            <div class="mem-bar team-page-bar">
+              <h2 data-i18n="team.title">Team</h2>
+            </div>
+
+            <!-- Last resort, not the member's screen. Reached only when NEITHER
+                 /team/members nor /team/roster will answer: signed out, offline,
+                 or a Worker older than /team/roster — in which case the copy is
+                 still literally true. The nav entries stay hidden in that state,
+                 so this is a terminal state rather than a destination. -->
+            <div class="empty-state" id="team-admins-only" style="display: none">
+              <i class="ti ti-shield-lock"></i>
+              <span data-i18n="team.adminsOnly">Only workspace admins can manage team members.</span>
+            </div>
+
+            <!-- The member's Team screen: the team's name, who else is on it,
+                 and where their own captures land. Filled by renderTeamMember()
+                 in js/team.js from GET /team/roster, which returns userId, name
+                 and role and nothing else. Read-only on purpose — every write on
+                 this screen is behind requireAdmin on the Worker, so a control
+                 here would be a control the server refuses. -->
+            <div id="team-member-view" class="team-content" style="display: none"></div>
+
+            <div id="team-body" class="team-content" style="display: none">
+              <div class="team-panels">
+                <!-- One-time token reveal. A section rather than a dialog: the
+                     token must stay on screen until it has been copied, and a
+                     modal invites dismissing it by accident. -->
+                <section id="team-token-reveal" class="panel team-panel token-reveal" style="display: none">
+                  <h2 tabindex="-1"><i class="ti ti-key"></i> <span data-i18n="team.tokenTitle">One-time sign-in token</span> <span id="team-token-for"></span></h2>
+                  <!-- The title text never changes, so aria-live on it announces
+                       nothing. This status line does: it is the thing that
+                       actually changes when the token becomes ready, so it is
+                       the thing that carries aria-live. -->
+                  <span id="team-token-status" class="sr-only" aria-live="polite"></span>
+                  <p class="digest-note" data-i18n="team.tokenWarning">Copy it now — you will not see this again.</p>
+                  <div class="team-actions-row">
+                    <code id="team-token-value"></code>
+                    <button class="digest-btn" id="team-copy-btn" type="button" onclick="copyTeamToken()" data-i18n="team.copy">Copy</button>
+                    <button class="digest-btn" id="team-invite-copy-btn" type="button" onclick="copyInviteMessage()" data-i18n="invite.copy">Copy invite message</button>
+                    <button class="digest-btn" id="team-invite-mail-btn" type="button" onclick="emailInvite()" style="display: none" data-i18n="invite.email">Email invite</button>
+                    <button class="digest-btn" type="button" onclick="closeTeamTokenReveal()" data-i18n="team.done">Done</button>
+                  </div>
+                </section>
+
+                <section class="panel team-panel">
+                  <h2 data-i18n="team.nameLabel">Team name</h2>
+                  <form class="team-name-row" id="team-name-form" onsubmit="submitTeamName(); return false">
+                    <i class="ti ti-users-group team-name-icon"></i>
+                    <input class="filter-field team-name-input" id="team-name-input" maxlength="60"
+                           placeholder="Team name" data-i18n="team.namePlaceholderTeam" data-i18n-attr="placeholder" autocomplete="off" />
+                    <button class="btn btn-primary" id="team-name-btn" type="submit" data-i18n="team.nameSave">Save</button>
+                  </form>
+                  <p class="digest-note team-name-note" data-i18n="team.nameHint">Everyone on the team sees this name.</p>
+                </section>
+
+                <!-- Team mode. The ONE team control a solo owner sees, and a
+                     deliberate exception to "no team UI on a solo brain": it is
+                     how a solo owner turns the feature on, so gating it on
+                     TEAM_MODE would hide it exactly when it is needed. It
+                     therefore ships VISIBLE, unlike #team-insights-row below.
+                     A real <input type="checkbox"> under a styled track, not a
+                     div with a click handler — it has to be focusable, Space-
+                     toggleable and announced as a checkbox. renderTeamMode()
+                     in js/team.js sets checked, disabled and the hint on every
+                     render, in both branches. -->
+                <section class="panel team-panel" id="team-mode-row">
+                  <h2 data-i18n="team.modeTitle">Team mode</h2>
+                  <div class="team-open-row">
+                    <i class="ti ti-users-group"></i>
+                    <span data-i18n="team.modeLabel">Shared team layer</span>
+                    <label class="sb-switch">
+                      <input type="checkbox" class="sb-switch-input" id="team-mode-toggle" onchange="setTeamMode(this.checked)" />
+                      <span class="sb-switch-track"><span class="sb-switch-knob"></span></span>
+                    </label>
+                  </div>
+                  <!-- Filled by renderTeamMode(), never by data-i18n: its copy
+                       depends on how many people are on the team, and a
+                       data-i18n key here would overwrite that on every locale
+                       change. -->
+                  <p class="digest-note" id="team-mode-hint"></p>
+                </section>
+
+                <section class="panel team-panel">
+                  <h2 data-i18n="team.membersLabel">Members</h2>
+                  <!-- Org-wide capture default. Its own pill, label and control
+                       on one centered line — this was the cramped pair. -->
+                  <div class="team-open-row">
+                    <i class="ti ti-eye"></i>
+                    <span data-i18n="team.orgDefaultLabel">New captures default to</span>
+                    <span class="team-select-wrap"><select class="team-select" id="team-org-default" onchange="setTeamOrgDefault(this.value)" title="Org-wide default; members with their own override ignore this">
+                      <option value="personal" data-i18n="team.sharePersonal">Personal (private)</option>
+                      <option value="company" data-i18n="team.shareCompany">Company (shared)</option>
+                    </select><i class="ti ti-chevron-down"></i></span>
+                  </div>
+                  <!-- Team brains only. Being inside #team-body is NOT a gate:
+                       this deployment's AUTH_TOKEN hashes into a users row with
+                       role 'admin', so a solo owner's GET /team/members answers
+                       200 and the panel opens for them exactly as it does for a
+                       team admin. Ships hidden; maybeRevealTeamInsights() in
+                       js/team.js sets this display in both branches on every
+                       render. The hint is inside the wrapper too — it is the
+                       half that says "everyone's review queue" out loud. -->
+                  <div id="team-insights-row" style="display: none">
+                    <div class="team-open-row">
+                      <i class="ti ti-bulb"></i>
+                      <span data-i18n="team.insightsLabel">Weekly team insights</span>
+                      <span class="team-select-wrap"><select class="team-select" id="team-insights" onchange="setTeamInsights(this.value)">
+                        <option value="off" data-i18n="team.insightsOff">Off</option>
+                        <option value="on" data-i18n="team.insightsOn">On</option>
+                      </select><i class="ti ti-chevron-down"></i></span>
+                    </div>
+                    <p class="digest-note" data-i18n="team.insightsHint">When this is on, once a week the brain looks for connections between shared memories and puts what it finds in everyone's review queue.</p>
+                  </div>
+                  <div id="team-list"></div>
+                </section>
+
+                <section class="panel team-panel">
+                  <h2 data-i18n="team.addTitle">Add member</h2>
+                  <form id="team-add-form" onsubmit="submitNewMember(); return false">
+                    <div class="filter-inner team-add-fields">
+                      <input class="filter-field" id="team-add-name" placeholder="Name" data-i18n="team.namePlaceholder" data-i18n-attr="placeholder" autocomplete="off" />
+                      <input class="filter-field" id="team-add-email" placeholder="Email (optional)" data-i18n="team.emailPlaceholder" data-i18n-attr="placeholder" autocomplete="off" />
+                      <select class="filter-field" id="team-add-role">
+                        <option value="member" data-i18n="team.roleMember">Member</option>
+                        <option value="admin" data-i18n="team.roleAdmin">Admin</option>
+                      </select>
+                      <button class="btn btn-primary" id="team-add-btn" type="submit" data-i18n="team.addAction">Add member</button>
+                    </div>
+                    <p class="integration-error" id="team-add-error" style="display: none"></p>
+                  </form>
+                </section>
+
+                <!-- Recent activity. Admin-only by construction: this whole panel is
+                     #team-body, which only renders when GET /team/members answered 200.
+                     That answers "not a member"; it does not answer "not solo" —
+                     a solo owner holds AUTH_TOKEN, which is an admin row, so the
+                     panel opens for them too. Hence its own display:none:
+                     switchTab('team') shows the panel synchronously and only
+                     calls maybeRevealActivity (js/activity.js, both branches)
+                     once the roster probe answers, so without this the section
+                     and its Export CSV button are on screen for that whole round
+                     trip — and for good if the probe never settles. -->
+                <section id="team-activity" class="panel team-panel" style="display: none">
+                  <h2 data-i18n="activity.title">Recent activity</h2>
+                  <p class="digest-note" data-i18n="activity.intro">Who changed what, newest first. Kept as a record — nothing here can be edited.</p>
+                  <div class="activity-filters" role="radiogroup" aria-label="Activity filter">
+                    <button class="btn btn-secondary btn-sm active" type="button" role="radio" aria-checked="true" onclick="setActivityFilter('all', this)" data-i18n="activity.filterAll">All</button>
+                    <button class="btn btn-secondary btn-sm" type="button" role="radio" aria-checked="false" onclick="setActivityFilter('shared', this)" data-i18n="activity.filterShared">Shared</button>
+                    <button class="btn btn-secondary btn-sm" type="button" role="radio" aria-checked="false" onclick="setActivityFilter('insights', this)" data-i18n="activity.filterInsights">Insights</button>
+                    <button class="btn btn-secondary btn-sm" type="button" role="radio" aria-checked="false" onclick="setActivityFilter('members', this)" data-i18n="activity.filterMembers">Members</button>
+                  </div>
+                  <div id="activity-list" aria-live="polite"></div>
+                  <div class="filter-inner team-activity-actions">
+                    <button class="digest-btn" id="activity-export" type="button" onclick="exportActivityCsv(this)" data-i18n="activity.exportCsv">Export CSV</button>
+                    <button class="digest-btn" id="activity-more" type="button" hidden onclick="loadMoreActivity(this)" data-i18n="activity.more">Show more</button>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="navbar">
+          <button class="nav-tab active" id="tab-home" onclick="switchTab('home')"><i class="ti ti-home"></i><span data-i18n="nav.home">Home</span></button>
+          <button class="nav-tab" id="tab-memories" onclick="switchTab('memories')"><i class="ti ti-stack-2"></i><span data-i18n="nav.memories">Memories</span></button>
+          <button class="nav-tab" id="tab-kanban" onclick="switchTab('kanban')"><i class="ti ti-layout-kanban"></i><span data-i18n="nav.kanban">Kanban</span></button>
+          <button class="nav-tab" id="tab-projects" onclick="switchTab('projects')"><i class="ti ti-folders"></i><span data-i18n="nav.projects">Projects</span></button>
+          <button class="nav-tab" id="tab-team" onclick="switchTab('team')" style="display: none"><i class="ti ti-users-group"></i><span data-i18n="nav.team">Team</span></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- The one destructive-action sheet, for six callers. It replaced native
+         confirm(), which was Escape-dismissable and announced as a dialog for
+         free; those two properties are restored here and in confirm-sheet.js
+         rather than lost in the swap. tabindex="-1" so opening can move focus
+         onto it, which is what makes the title and body get read out. -->
+    <div id="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-body" tabindex="-1">
+      <div class="confirm-sheet">
+        <h2 id="confirm-title" data-i18n="memories.confirmTitle">Forget this memory?</h2>
+        <p id="confirm-body" data-i18n="memories.confirmBody">It moves to the trash and is removed for good after the retention period (14 days unless you changed it).</p>
+        <label class="confirm-check" id="confirm-check-row" style="display: none">
+          <input type="checkbox" id="confirm-checkbox" />
+          <span id="confirm-check-label"></span>
+        </label>
+        <div class="confirm-actions">
+          <button class="btn-cancel" id="confirm-cancel-btn" onclick="closeConfirm()" data-i18n="memories.cancel">Cancel</button>
+          <button class="btn-delete" id="confirm-accept-btn" onclick="runConfirmAction()" data-i18n="memories.forget">Forget</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="append-sheet">
+      <div class="append-inner">
+        <h2 data-i18n="memories.appendTitle">Add an update</h2>
+        <div class="append-context" id="append-context-preview"></div>
+        <div class="append-input-wrap">
+          <textarea id="append-textarea" placeholder="What's changed or new?" data-i18n="memories.appendPlaceholder" data-i18n-attr="placeholder" rows="3"></textarea>
+        </div>
+        <p class="inline-error" id="append-error" hidden></p>
+        <div class="append-actions">
+          <button class="btn-append-cancel" onclick="closeAppend()" data-i18n="memories.cancel">Cancel</button>
+          <button class="btn-append-save" id="append-save-btn" onclick="saveAppend()" data-i18n="memories.appendSave">Update</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="edit-sheet">
+      <div class="edit-inner">
+        <div class="edit-header">
+          <h2 data-i18n="memories.editTitle">Edit memory</h2>
+          <div class="edit-sub" id="edit-sub"></div>
+        </div>
+        <div class="append-input-wrap edit-input-wrap">
+          <textarea id="edit-textarea" placeholder="Edit your memory..." data-i18n="memories.editPlaceholder" data-i18n-attr="placeholder"></textarea>
+        </div>
+        <div class="edit-existing-tags" id="edit-existing-tags"></div>
+        <p class="inline-error" id="edit-error" hidden></p>
+        <div class="edit-hint" data-i18n="memories.editHintHtml" data-i18n-html>Tap a tag to remove it. Use <span style="font-style: italic">#hashtags</span> in the text to add one.</div>
+        <div class="append-actions">
+          <button class="btn-append-cancel" onclick="closeEdit()" data-i18n="memories.cancel">Cancel</button>
+          <button class="btn-append-save" id="edit-save-btn" onclick="saveEdit()" data-i18n="memories.editSave">Save</button>
+        </div>
+      </div>
+    </div>
+
+
+    <div id="view-sheet">
+      <div class="view-inner">
+        <div class="view-header">
+          <h2 data-i18n="memories.viewTitle">Memory</h2>
+          <button class="btn-close-icon" onclick="closeView()" aria-label="Close" data-i18n="memories.close" data-i18n-attr="aria-label"><i class="ti ti-x"></i></button>
+        </div>
+        <!-- One scroll region between a fixed header and fixed actions. These
+             were five siblings of the actions, each with its own min- or
+             max-height, and their sum could exceed the sheet's own max-height —
+             at which point the actions overflowed the padding box and sat flush
+             against the bottom edge of the card. -->
+        <div class="view-scroll">
+          <!-- T3/T4 lane S5 (16-t3-t4-trust-spec.md 7.2, UX-E.2): the held
+               banner, first in the sheet since it changes how everything
+               below it should be read - hidden entirely on a memory that
+               is not currently held. -->
+          <div class="view-held" id="view-held" style="display: none">
+            <div class="view-held-line" id="view-held-line"></div>
+            <button type="button" class="card-action-btn" id="view-held-release"><i class="ti ti-lock-open"></i> <span data-i18n="held.release">Release</span></button>
+          </div>
+          <div class="view-meta" id="view-meta"></div>
+          <div class="view-auto-save-note" id="view-auto-save-note" style="display: none"></div>
+          <div class="view-content" id="view-content-text"></div>
+          <div class="view-tags" id="view-tags-container"></div>
+          <div class="view-brain" id="view-brain" style="display: none"></div>
+          <!-- T7-E Task 14 (15-t7-wow-spec.md 7.3): shares this row with the
+               status control below it (T-0101.8); hidden entirely on a
+               non-standing memory. -->
+          <div class="view-standing" id="view-standing" style="display: none">
+            <span class="view-standing-line" id="view-standing-line"></span>
+            <button type="button" class="card-action-btn" id="view-standing-stop"><i class="ti ti-pin-off"></i> <span data-i18n="standing.stop">Stop</span></button>
+          </div>
+          <div class="view-status" id="view-status-block">
+            <div class="view-status-title" data-i18n="status.label">Status</div>
+            <div id="view-status" class="status-control" role="radiogroup" aria-label="Status">
+              <button type="button" class="status-option" data-status="canonical" role="radio" aria-checked="false" data-i18n="status.trusted">Trusted</button>
+              <button type="button" class="status-option" data-status="draft" role="radio" aria-checked="false" data-i18n="status.unconfirmed">Unconfirmed</button>
+              <button type="button" class="status-option" data-status="deprecated" role="radio" aria-checked="false" data-i18n="status.wrong">Wrong</button>
+            </div>
+            <div class="status-caption" id="view-status-caption"></div>
+            <div class="status-lock-note" id="view-status-lock-note" style="display: none"></div>
+          </div>
+          <div class="view-timeline" id="view-timeline" style="display: none"></div>
+          <div class="view-related" id="view-related" style="display: none"></div>
+        </div>
+        <div class="view-actions">
+          <button class="btn-view-append" id="view-btn-append"><i class="ti ti-writing"></i> <span data-i18n="memories.append">Append</span></button>
+          <button class="btn-view-edit" id="view-btn-edit"><i class="ti ti-pencil"></i> <span data-i18n="memories.edit">Edit</span></button>
+          <button class="btn-view-forget" id="view-btn-forget"><i class="ti ti-trash"></i> <span data-i18n="memories.forget">Forget</span></button>
+        </div>
+      </div>
+    </div>
+
+    <div id="menu-sheet">
+      <!-- Not settings, despite the icon: the Tauri "Advanced Settings" window
+           is the only writer of the Worker's config (installer/src/settings.ts),
+           and the one real setting down here is the theme. What this sheet
+           actually holds is housekeeping — chores, data and identity — so it is
+           grouped by that, the way the Tauri window groups by what a control
+           affects. The stats panel moved out: home already carries the count,
+           the week, the sources and the tags.
+
+           Deliberately NOT copying Tauri's staged Save/Cancel model. Every
+           control here is an immediate verb — Digest, Restore, Export — and a
+           "Save" that fired nine irreversible actions at once would be a trap. -->
+      <div class="menu-inner">
+        <h2 data-i18n="menu.title">Your brain</h2>
+
+        <!-- Chores. Each section hides itself when there is nothing to do, so
+             on a healthy brain this whole group disappears. -->
+        <div class="menu-group" id="upkeep-group" hidden>
+          <div class="menu-group-label" data-i18n="menu.groupUpkeep">Upkeep</div>
+          <div class="digest-section" id="patterns-section" style="display: none"></div>
+          <div class="digest-section" id="digest-section" style="display: none"></div>
+          <div class="digest-section" id="vectorize-section" style="display: none"></div>
+          <div class="digest-section" id="classify-section" style="display: none"></div>
+          <div class="digest-section" id="restore-section" style="display: none"></div>
+        </div>
+
+        <div class="menu-group">
+          <div class="menu-group-label" data-i18n="menu.groupData">Data</div>
+          <button class="menu-item" onclick="exportMemories('json')"><i class="ti ti-download"></i> <span data-i18n="menu.backupJson">Back up as JSON</span></button>
+          <button class="menu-item" onclick="exportMemories('markdown')"><i class="ti ti-markdown"></i> <span data-i18n="menu.exportMarkdown">Export as Markdown</span></button>
+          <button class="menu-item" id="restore-btn" onclick="restoreFromBackup()"><i class="ti ti-upload"></i> <span data-i18n="menu.restore">Restore from backup</span></button>
+          <!-- D1.3 (T-0101.2.4): backups do not carry a memory's edit history
+               or its copy in the trash, only the memories themselves. -->
+          <p class="digest-note" data-i18n="menu.backupNote">Backups include your memories, but not their history or the trash.</p>
+          <button class="menu-item" id="menu-trash-btn" onclick="openTrashSheet()"><i class="ti ti-trash"></i> <span data-i18n="trash.link">Trash</span></button>
+        </div>
+
+        <!-- Settings (T-0101.8.3): trash retention and versions kept, shared
+             with the desktop Advanced Settings window (contract 4.6). -->
+        <div class="menu-group">
+          <div class="menu-group-label" data-i18n="settingsPanel.menuGroup">Settings</div>
+          <button class="menu-item" id="menu-settings-btn" onclick="openSettingsSheet()"><i class="ti ti-adjustments"></i> <span data-i18n="settingsPanel.menuItem">History and trash</span></button>
+        </div>
+
+        <div class="menu-group">
+          <div class="menu-group-label" data-i18n="menu.groupConnections">Connections</div>
+          <button class="menu-item" onclick="openIntegrations()"><i class="ti ti-plug"></i> <span data-i18n="menu.integrations">Integrations</span></button>
+        </div>
+
+        <!-- Web Push (T-0046). renderNotificationsState() in js/notifications.js
+             sets the button label, the hint, and the content-free toggle's
+             disabled state on every load and after every enable/disable. -->
+        <div class="menu-group">
+          <div class="menu-group-label" data-i18n="notifications.title">Notifications</div>
+          <button class="menu-item" type="button" id="notifications-toggle-btn" onclick="toggleNotifications()"><i class="ti ti-bell"></i> <span data-i18n="notifications.enable">Enable notifications</span></button>
+          <div class="team-open-row">
+            <i class="ti ti-eye-off"></i>
+            <span data-i18n="notifications.contentFree">Hide memory content in notifications</span>
+            <label class="sb-switch">
+              <input type="checkbox" class="sb-switch-input" id="notifications-content-free-toggle" onchange="setNotificationsContentFree(this.checked)" />
+              <span class="sb-switch-track"><span class="sb-switch-knob"></span></span>
+            </label>
+          </div>
+          <p class="digest-note" id="notifications-hint"></p>
+        </div>
+
+        <div class="menu-group" id="profile-group">
+          <div class="menu-group-label" data-i18n="team.profileTitle">Your display name</div>
+          <div style="display: flex; gap: 8px; padding: 0 4px 8px;">
+            <input class="filter-field" id="profile-name" autocomplete="name" data-i18n="team.namePlaceholder" data-i18n-attr="placeholder" placeholder="Name" />
+            <button class="digest-btn" type="button" onclick="saveProfileName()" data-i18n="team.profileSave">Save name</button>
+          </div>
+        </div>
+
+        <div class="menu-group">
+          <div class="menu-group-label" data-i18n="menu.groupThisApp">This app</div>
+          <div class="team-open-row">
+            <i class="ti ti-link"></i>
+            <span data-i18n="menu.clickableLinks">Clickable links</span>
+            <label class="sb-switch">
+              <input type="checkbox" class="sb-switch-input" id="clickable-links-toggle" onchange="setClickableLinksEnabled(this.checked)" />
+              <span class="sb-switch-track"><span class="sb-switch-knob"></span></span>
+            </label>
+          </div>
+          <p class="digest-note" data-i18n="menu.clickableLinksHelp">Turns http and https addresses in memories into links that open in a new tab. Leave this off to keep memory text as plain text.</p>
+          <div class="team-open-row">
+            <i class="ti ti-layout-kanban"></i>
+            <span data-i18n="menu.kanbanBoard">Kanban board</span>
+            <label class="sb-switch">
+              <input type="checkbox" class="sb-switch-input" id="kanban-enabled-toggle" checked onchange="setKanbanEnabled(this.checked)" />
+              <span class="sb-switch-track"><span class="sb-switch-knob"></span></span>
+            </label>
+          </div>
+          <p class="digest-note" data-i18n="menu.kanbanBoardHelp">Shows the Kanban tab and the Memories task visibility filter. Turn this off to keep Memories as a plain list and graph.</p>
+          <div class="theme-row">
+            <span class="theme-row-label" data-i18n="menu.language">Language</span>
+            <div class="theme-toggle" id="locale-toggle">
+              <button data-locale-val="en" onclick="setLocale('en')" title="English" data-i18n="menu.localeEn" data-i18n-attr="title"><span data-i18n="menu.localeEn">English</span></button>
+              <button data-locale-val="it" onclick="setLocale('it')" title="Italian" data-i18n="menu.localeIt" data-i18n-attr="title"><span data-i18n="menu.localeIt">Italian</span></button>
+              <button data-locale-val="es" onclick="setLocale('es')" title="Spanish" data-i18n="menu.localeEs" data-i18n-attr="title"><span data-i18n="menu.localeEs">Spanish</span></button>
+            </div>
+          </div>
+          <div class="theme-row">
+            <span class="theme-row-label" data-i18n="menu.appearance">Appearance</span>
+            <div class="theme-toggle" id="theme-toggle">
+              <button data-theme-val="light" onclick="setTheme('light')" title="Light" data-i18n="menu.themeLight" data-i18n-attr="title"><i class="ti ti-sun"></i></button>
+              <button data-theme-val="dark" onclick="setTheme('dark')" title="Dark" data-i18n="menu.themeDark" data-i18n-attr="title"><i class="ti ti-moon"></i></button>
+              <button data-theme-val="auto" onclick="setTheme('auto')" title="Match system" data-i18n="menu.themeMatchSystem" data-i18n-attr="title"><span data-i18n="menu.themeAuto">Auto</span></button>
+            </div>
+          </div>
+          <div class="about-credits" id="about-credits" aria-label="About Second Brain" data-i18n="menu.aboutAria" data-i18n-attr="aria-label"></div>
+          <button class="menu-item danger" onclick="logout()"><i class="ti ti-logout"></i> <span data-i18n="menu.disconnect">Disconnect</span></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Trash (T-0101.2.2): forgotten memories, Restore and Delete forever.
+         Delete forever lives here ONLY (Q11) — openDeleteForeverConfirm is
+         memory-crud.js's, called with onDone so a row leaves this list too. -->
+    <div id="trash-sheet">
+      <div class="menu-inner patterns-inner">
+        <div class="view-header">
+          <h2 style="margin-bottom: 0" data-i18n="trash.title">Trash</h2>
+          <button class="btn-close-icon" onclick="closeTrashSheet()" aria-label="Close" data-i18n="memories.close" data-i18n-attr="aria-label"><i class="ti ti-x"></i></button>
+        </div>
+        <p class="digest-note" id="trash-intro"></p>
+        <p class="digest-note" id="trash-teammate-note" hidden></p>
+        <div id="trash-list"><p class="digest-note" data-i18n="integrations.loading">Loading…</p></div>
+        <button class="digest-more" id="trash-more" hidden onclick="loadMoreTrash(this)"></button>
+      </div>
+    </div>
+
+    <!-- Settings panel (T-0101.8.3): trash retention and versions kept.
+         Members see it read-only; admin status reuses team.js's existing
+         GET /team/members probe (teamIsAdmin). -->
+    <div id="settings-sheet">
+      <div class="menu-inner">
+        <div class="view-header">
+          <h2 style="margin-bottom: 0" data-i18n="settingsPanel.title">History and trash</h2>
+          <button class="btn-close-icon" onclick="closeSettingsSheet()" aria-label="Close" data-i18n="memories.close" data-i18n-attr="aria-label"><i class="ti ti-x"></i></button>
+        </div>
+        <p class="digest-note" id="settings-admin-note" data-i18n="settingsPanel.adminOnly" hidden>Only the owner or an admin can change these.</p>
+        <div class="team-open-row">
+          <i class="ti ti-trash"></i>
+          <span data-i18n="settingsPanel.retentionLabel">How long forgotten memories wait in the trash</span>
+          <span class="team-select-wrap"><select class="team-select" id="setting-trash-retention" onchange="onSettingChange('setting-trash-retention', 'TRASH_RETENTION_DAYS')"></select><i class="ti ti-chevron-down"></i></span>
+          <button type="button" class="digest-btn digest-btn--quiet" id="setting-trash-retention-reset" onclick="resetSetting('TRASH_RETENTION_DAYS')" title="Use the default value" data-i18n="settingsPanel.resetAria" data-i18n-attr="title" hidden><span data-i18n="settingsPanel.reset">Use default</span></button>
+        </div>
+        <p class="digest-note settings-row-error" id="setting-trash-retention-error" hidden></p>
+        <p class="digest-note settings-row-note" data-i18n="settingsPanel.retentionHelp">Until then, you can bring a forgotten memory back. Shortening this removes older ones at the next daily cleanup.</p>
+        <div class="team-open-row">
+          <i class="ti ti-history"></i>
+          <span data-i18n="settingsPanel.keepLabel">How many changes are kept per memory</span>
+          <span class="team-select-wrap"><select class="team-select" id="setting-version-keep" onchange="onSettingChange('setting-version-keep', 'VERSION_KEEP')"></select><i class="ti ti-chevron-down"></i></span>
+          <button type="button" class="digest-btn digest-btn--quiet" id="setting-version-keep-reset" onclick="resetSetting('VERSION_KEEP')" title="Use the default value" data-i18n="settingsPanel.resetAria" data-i18n-attr="title" hidden><span data-i18n="settingsPanel.reset">Use default</span></button>
+        </div>
+        <p class="digest-note settings-row-error" id="setting-version-keep-error" hidden></p>
+        <p class="digest-note settings-row-note" data-i18n="settingsPanel.keepHelp">Each change kept is a point you can go back to. Lowering this removes the oldest the next time a memory changes. Raising it does not bring back changes already removed.</p>
+        <!-- No visible stub: this shows only once GET /config's `defaults`
+             carries RECALL_LOG (T-0089.5.5). Its content is that release's. -->
+        <div id="setting-recall-log-row" style="display: none"></div>
+      </div>
+    </div>
+
+    <div id="integrations-sheet">
+      <div class="menu-inner">
+        <div class="view-header">
+          <div style="display: flex; align-items: center; gap: 10px">
+            <button class="btn-close-icon" id="integrations-back" onclick="backToMenu()" title="Back to settings" data-i18n="integrations.backSettings" data-i18n-attr="title"><i class="ti ti-arrow-left"></i></button>
+            <h2 style="margin-bottom: 0" id="integrations-title" data-i18n="menu.integrations">Integrations</h2>
+          </div>
+          <button class="btn-close-icon" onclick="closeIntegrations()"><i class="ti ti-x"></i></button>
+        </div>
+        <p class="digest-note" id="integrations-intro" data-i18n="integrations.intro">Connect the tools where your context already lives. Synced content stays up to date and surfaces in recall like any other memory.</p>
+        <div id="integrations-list"><p class="digest-note" data-i18n="integrations.loading">Loading…</p></div>
+      </div>
+    </div>
+
+    <!-- The whole pattern queue. Two cards on the home brief is a daily nudge;
+         a brain that has been running for months has a backlog, and ruling on it
+         two at a time is the reason this exists. -->
+    <div id="patterns-sheet">
+      <div class="menu-inner patterns-inner">
+        <div class="view-header">
+          <div style="display: flex; align-items: center; gap: 10px">
+            <button class="btn-close-icon" onclick="backToMenuFromPatterns()" title="Back to settings" data-i18n="integrations.backSettings" data-i18n-attr="title"><i class="ti ti-arrow-left"></i></button>
+            <h2 style="margin-bottom: 0" data-i18n="patterns.title">Insights noticed</h2>
+          </div>
+          <button class="btn-close-icon" onclick="closePatternsSheet()"><i class="ti ti-x"></i></button>
+        </div>
+        <p class="digest-note" id="patterns-intro" data-i18n="patterns.intro">Your brain drew these by connecting two memories written months apart. Confirm one to make it a trusted, recallable fact; dismiss to discard it. Nothing here is searchable until you confirm it.</p>
+        <div class="patterns-bulkbar" id="patterns-bulkbar" hidden>
+          <label class="patterns-selectall">
+            <input type="checkbox" id="patterns-select-all" onchange="togglePatternSelectAll(this.checked)" />
+            <span id="patterns-selected-label" data-i18n="patterns.selectAll">Select all</span>
+          </label>
+          <div class="patterns-bulk-actions">
+            <button class="digest-btn digest-btn--primary" id="patterns-confirm-btn" onclick="resolveSelectedPatterns('confirm', this)" disabled data-i18n="brief.confirm">Confirm</button>
+            <button class="digest-btn danger" id="patterns-dismiss-btn" onclick="resolveSelectedPatterns('dismiss', this)" disabled data-i18n="brief.dismiss">Dismiss</button>
+          </div>
+        </div>
+        <div id="patterns-list"><p class="digest-note" data-i18n="integrations.loading">Loading…</p></div>
+        <button class="digest-more" id="patterns-more" hidden onclick="loadMorePatterns(this)"></button>
+      </div>
+    </div>
+
+    <div id="stale-sheet">
+      <div class="menu-inner patterns-inner">
+        <div class="view-header">
+          <h2 style="margin-bottom: 0" data-i18n="stale.title">May be out of date</h2>
+          <button class="btn-close-icon" onclick="closeStaleSheet()"><i class="ti ti-x"></i></button>
+        </div>
+        <p class="digest-note" id="stale-intro" data-i18n="stale.intro">These were true when you wrote them and carry a claim that ages. Update one to confirm it, add to it, keep it as still true, or forget it.</p>
+        <div id="stale-list"><p class="digest-note" data-i18n="integrations.loading">Loading…</p></div>
+        <button class="digest-more" id="stale-more" hidden onclick="loadMoreStale(this)"></button>
+      </div>
+    </div>
+
+    <!-- The full open-loops queue behind the home panel's three-item preview. -->
+    <div id="loops-sheet">
+      <div class="menu-inner patterns-inner">
+        <div class="view-header">
+          <h2 style="margin-bottom: 0" data-i18n="loops.title">Open loops</h2>
+          <button class="btn-close-icon" onclick="closeLoopsSheet()"><i class="ti ti-x"></i></button>
+        </div>
+        <!-- T7-E: "You owe" (outbound) / "Owed to you" (inbound), paging
+             GET /loops?direction=out|in (Design 7.1). -->
+        <div class="loops-tabs" role="tablist" aria-label="Loops direction">
+          <button type="button" class="loops-tab active" id="loops-tab-out" role="tab" aria-selected="true" onclick="setLoopsDirection('out')" data-i18n="loops.youOwe">You owe</button>
+          <button type="button" class="loops-tab" id="loops-tab-in" role="tab" aria-selected="false" onclick="setLoopsDirection('in')" data-i18n="loops.owedToYou">Owed to you</button>
+        </div>
+        <div id="loops-list"><p class="digest-note" data-i18n="integrations.loading">Loading…</p></div>
+        <button class="digest-more" id="loops-more" hidden onclick="loadMoreLoops(this)"></button>
+      </div>
+    </div>
+    <!-- Due items: overdue and upcoming time anchors (GET /due), opened from
+         the attention chip or a push notification's deep link
+         (js/due.js's handleDueLink, public/sw.js's notificationclick). -->
+    <div id="due-sheet">
+      <div class="menu-inner patterns-inner">
+        <div class="view-header">
+          <h2 style="margin-bottom: 0" data-i18n="due.title">Due</h2>
+          <button class="btn-close-icon" onclick="closeDueSheet()"><i class="ti ti-x"></i></button>
+        </div>
+        <div id="due-list"><p class="digest-note" data-i18n="integrations.loading">Loading…</p></div>
+      </div>
+    </div>
+
+    <!-- The decision log (T7-E, Design 4.4, 7.4): every logged decision
+         (ledger:decision) with its outcome, plus a calibration dot plot of
+         how often confident calls came true. js/ledger.js. -->
+    <div id="ledger-sheet">
+      <div class="menu-inner patterns-inner">
+        <div class="view-header">
+          <h2 style="margin-bottom: 0" data-i18n="ledger.title">Decision log</h2>
+          <button class="btn-close-icon" onclick="closeLedgerSheet()"><i class="ti ti-x"></i></button>
+        </div>
+        <div class="loops-tabs" role="tablist" aria-label="Confidence source">
+          <button type="button" class="loops-tab active" id="ledger-source-all" role="tab" aria-selected="true" onclick="setLedgerSource('all')" data-i18n="ledger.sourceAll">All</button>
+          <button type="button" class="loops-tab" id="ledger-source-stated" role="tab" aria-selected="false" onclick="setLedgerSource('stated')" data-i18n="ledger.sourceStated">Stated</button>
+          <button type="button" class="loops-tab" id="ledger-source-inferred" role="tab" aria-selected="false" onclick="setLedgerSource('inferred')" data-i18n="ledger.sourceInferred">Inferred</button>
+        </div>
+        <div class="loops-tabs" role="tablist" aria-label="Decision state">
+          <button type="button" class="loops-tab active" id="ledger-state-open" role="tab" aria-selected="true" onclick="setLedgerState('open')" data-i18n="ledger.stateOpen">Open</button>
+          <button type="button" class="loops-tab" id="ledger-state-resolved" role="tab" aria-selected="false" onclick="setLedgerState('resolved')" data-i18n="ledger.stateResolved">Resolved</button>
+        </div>
+        <p class="digest-note" id="ledger-sentence"></p>
+        <div class="ledger-chart-wrap" id="ledger-chart-wrap" hidden>
+          <div class="legend" id="ledger-legend"></div>
+          <p class="digest-note ledger-chart-scope" id="ledger-chart-scope"></p>
+          <div class="ledger-chart" id="ledger-chart"><svg></svg></div>
+          <button class="digest-more" id="ledger-table-toggle" type="button" onclick="toggleLedgerTable()"></button>
+          <div class="ledger-table-scroll">
+            <table class="data-table" id="ledger-table" hidden>
+              <caption class="vh"></caption>
+              <thead></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+        <p class="digest-note" id="ledger-caption" hidden></p>
+        <p class="digest-note" id="ledger-topic" hidden></p>
+        <div id="ledger-list"><p class="digest-note" data-i18n="integrations.loading">Loading…</p></div>
+      </div>
+    </div>
+
+    <!-- Browser-aware "Add to Home Screen" guide (T-0048): the answer to
+         "Enable notifications" on a browser that cannot receive Web Push
+         outside an installed PWA. js/install-guide.js decides the content;
+         opened from the Enable-notifications control, the nudge banner below,
+         or the menu's Notifications row. -->
+    <div id="install-guide-sheet">
+      <div class="menu-inner">
+        <div class="view-header">
+          <h2 style="margin-bottom: 0" data-i18n="installGuide.title">Install Second Brain</h2>
+          <button class="btn-close-icon" onclick="closeInstallGuide()"><i class="ti ti-x"></i></button>
+        </div>
+        <div id="install-guide-body"></div>
+      </div>
+    </div>
+
+    <!-- Once-per-session nudge toward the install guide, mobile browsers
+         only. Deliberately NOT a sheet: a small dismissible banner, shown
+         after sign-in by js/install-guide.js's showInstallNudge(). -->
+    <div id="install-nudge-banner" class="install-nudge-banner" hidden>
+      <span data-i18n="installGuide.nudgeText">Install Second Brain to get reminders on this phone.</span>
+      <button type="button" class="install-nudge-action" onclick="openInstallGuideFromNudge()" data-i18n="installGuide.nudgeAction">Learn how</button>
+      <button type="button" class="install-nudge-dismiss" onclick="dismissInstallNudge()" aria-label="Dismiss" data-i18n="installGuide.dismissAria" data-i18n-attr="aria-label"><i class="ti ti-x"></i></button>
+    </div>
+
+    <!-- The growth chart's one shared hover/keyboard tooltip (js/chart.js). -->
+    <div class="tip" id="board-tip" role="tooltip"></div>
+
+    <script src="js/i18n.js"></script>
+    <script src="utils.js"></script>
+    <script src="js/clickable-links.js"></script>
+    <script src="credits.js"></script>
+    <script src="js/state.js"></script>
+    <script src="js/toast.js"></script>
+    <script src="js/coach.js"></script>
+    <script src="js/confirm-sheet.js"></script>
+    <script src="js/api.js"></script>
+    <script src="js/theme.js"></script>
+    <script src="js/ui-chat.js"></script>
+    <script src="js/recall.js"></script>
+    <script src="js/recent.js"></script>
+    <script src="js/remember.js"></script>
+    <script src="js/undo.js"></script>
+    <script src="js/history-view.js"></script>
+    <script src="js/memory-crud.js"></script>
+    <script src="js/settings.js"></script>
+    <script src="js/trash.js"></script>
+    <script src="js/settings-panel.js"></script>
+    <script src="js/whats-new.js"></script>
+    <script src="js/update-banner.js"></script>
+    <script src="js/ai-changes.js"></script>
+    <script src="js/daily-limit-banner.js"></script>
+    <script src="js/patterns.js"></script>
+    <script src="js/stale.js"></script>
+    <script src="js/loops.js"></script>
+    <script src="js/pending-due.js"></script>
+    <script src="js/due.js"></script>
+    <script src="js/ledger.js"></script>
+    <script src="js/install-guide.js"></script>
+    <script src="js/notifications.js"></script>
+    <script src="js/integrations.js"></script>
+    <script src="js/team.js"></script>
+    <script src="js/activity.js"></script>
+    <script src="js/projects.js"></script>
+    <script src="js/kanban.js"></script>
+    <script src="js/graph-canvas.js"></script>
+    <script src="js/brief.js"></script>
+    <script src="js/board.js"></script>
+    <script src="js/chart.js"></script>
+    <script src="js/home.js"></script>
+    <script src="js/nav.js"></script>
+    <script src="js/refresh.js"></script>
+    <script src="js/auth.js"></script>
+    <script src="js/download-app.js"></script>
+    <script src="js/app.js"></script>
+  </body>
+</html>
